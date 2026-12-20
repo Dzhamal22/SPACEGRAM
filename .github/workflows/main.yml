@@ -1,0 +1,77 @@
+
+name: Build SPACEGRAM Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "SPACEGRAM.zip"
+      - ".github/workflows/main.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Extract SPACEGRAM source archive
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:GITHUB_WORKSPACE "SPACEGRAM.zip"
+          if (-not (Test-Path $archive)) {
+            throw "SPACEGRAM.zip not found"
+          }
+
+          $sourceRoot = Join-Path $env:RUNNER_TEMP "spacegram-source"
+          Expand-Archive -LiteralPath $archive -DestinationPath $sourceRoot -Force
+
+          $projectRoot = Join-Path $sourceRoot "SPACEGRAM"
+
+          if (-not (Test-Path "$projectRoot\Spacegram.Client\Spacegram.Client.csproj")) {
+            throw "Client project not found"
+          }
+          if (-not (Test-Path "$projectRoot\Spacegram.Server\Spacegram.Server.csproj")) {
+            throw "Server project not found"
+          }
+
+      - name: Publish SPACEGRAM client
+        shell: pwsh
+        run: |
+          dotnet publish "$env:RUNNER_TEMP\spacegram-source\SPACEGRAM\Spacegram.Client\Spacegram.Client.csproj" `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -o "$env:GITHUB_WORKSPACE\publish\Client"
+
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish SPACEGRAM server
+        shell: pwsh
+        run: |
+          dotnet publish "$env:RUNNER_TEMP\spacegram-source\SPACEGRAM\Spacegram.Server\Spacegram.Server.csproj" `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -o "$env:GITHUB_WORKSPACE\publish\Server"
+
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPACEGRAM-Windows-x64
+          path: publish/
+          if-no-files-found: error
+          retention-days: 14
